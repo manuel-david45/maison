@@ -49,6 +49,19 @@ header.top h1{font-size:28px}
 
 .house-card{background:linear-gradient(180deg,var(--sky1),var(--sky2));border-radius:20px;padding:12px;position:relative;overflow:hidden}
 .house-card svg{display:block;width:100%;height:auto}
+#house3d{position:relative;width:100%;height:clamp(340px,62vw,600px);border-radius:14px;overflow:hidden;touch-action:none}
+#house3d canvas{display:block;width:100%;height:100%;outline:none;cursor:grab}
+#house3d canvas:active{cursor:grabbing}
+#house3d .labels{position:absolute;inset:0;pointer-events:none}
+.lbl{position:absolute;left:0;top:0;transform:translate(-50%,-100%);pointer-events:auto;border:0;background:rgba(11,22,51,.82);color:#F3F5FA;border-radius:12px;padding:6px 10px;font:600 12px/1.25 "Figtree",system-ui,sans-serif;text-align:left;white-space:nowrap;box-shadow:0 6px 18px rgba(0,0,0,.25);transition:background .3s,opacity .3s;cursor:pointer}
+.lbl b{display:block;font:700 13px "Bricolage Grotesque",system-ui,sans-serif}
+.lbl small{display:block;font-weight:500;color:#C9D4F5;max-width:170px;overflow:hidden;text-overflow:ellipsis}
+.lbl .st{display:inline-block;width:8px;height:8px;border-radius:50%;background:#8C9BC7;margin-right:6px;vertical-align:1px}
+.lbl.working{background:rgba(255,242,201,.96);color:#101935}.lbl.working small{color:#5B6685}.lbl.working .st{background:#E2A400;animation:pulse 1s infinite}
+.lbl.done .st{background:#3CCB8E}.lbl.error .st{background:#FF6B72}
+.lbl.hidden{opacity:0;pointer-events:none}
+.lbl .sh{display:none}
+@media (max-width:600px){.lbl{padding:4px 8px;border-radius:10px}.lbl b{font-size:11px}.lbl .nm,.lbl small{display:none}.lbl .sh{display:inline}#house3d{height:min(78vw,420px)}}
 .room-hit{cursor:pointer}
 .room-bg{fill:var(--room);transition:fill .4s}
 .room.working .room-bg{fill:var(--room-lit)}
@@ -107,6 +120,13 @@ textarea.mission{width:100%;min-height:84px;padding:12px;border:1px solid var(--
 .audits h3{font-size:17px;margin-bottom:8px}
 .audit{border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:10px;font-size:14px}
 .audit>small{display:block;color:var(--muted)}
+.audit-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.prio{font-size:11px;font-weight:700;border-radius:20px;padding:1px 9px;color:#fff;background:var(--muted)}
+.prio-haute{background:var(--err)}.prio-moyenne{background:var(--warn)}
+.score{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);margin:4px 0}
+.score-bar{width:110px;height:7px;border-radius:4px;background:var(--line);overflow:hidden}
+.score-bar i{display:block;height:100%}.score-bar .low{background:var(--err)}.score-bar .mid{background:var(--warn)}.score-bar .high{background:var(--ok)}
+.audit .pf,.audit .offre,.audit .next{margin:6px 0 0;font-size:13px}.audit .next{color:var(--muted)}
 .audit ul{margin:8px 0;padding-left:18px}
 .audit li{margin-bottom:4px}
 .audit .fix{display:block;color:var(--ok)}
@@ -150,8 +170,9 @@ dialog::backdrop{background:rgba(5,10,28,.55)}
 
   <div class="house-col">
     <div class="house-card">
+      <div id="house3d" hidden><div class="labels" id="labels3d"></div></div>
       <svg id="house" viewBox="0 0 960 640" role="img" aria-label="La maison des agents, pièce par pièce"></svg>
-      <div class="house-legend"><span>Pièce éclairée : l’agent travaille</span><span>Coche : tâche terminée</span><span>Touchez une pièce pour lire son travail</span></div>
+      <div class="house-legend"><span>Pièce éclairée : l’agent travaille</span><span>✓ : tâche terminée</span><span>Touchez une pièce pour lire son travail</span><span id="legend3d" hidden>Glissez pour tourner la maison</span></div>
     </div>
   </div>
 
@@ -283,14 +304,14 @@ function drawRoom(id){
   g.addEventListener("click",()=>openAgent(id));
   g.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();openAgent(id)}});
 }
-function setRoom(id,state,msg){
+function setRoomSvg(id,state,msg){
   const g=document.getElementById("room-"+id);if(!g)return;
   ["working","done","error"].forEach(c=>g.classList.toggle(c,state===c));
   const b=document.getElementById("bubble-"+id),a=AGENTS[id],max=Math.floor((a.w-70)/6.3);
   if(msg){b.setAttribute("opacity",1);b.querySelector("text").textContent=msg.length>max?msg.slice(0,max-1)+"…":msg}
   else b.setAttribute("opacity",0);
 }
-function sendCourier(to){
+function sendCourierSvg(to){
   if(window.matchMedia("(prefers-reduced-motion: reduce)").matches||!AGENTS[to])return;
   const a=AGENTS.coordinateur,b=AGENTS[to],from=[a.x+a.w/2,a.y+a.h/2],dest=[b.x+b.w/2,b.y+b.h/2],t0=performance.now();
   courier.setAttribute("opacity",1);
@@ -299,6 +320,12 @@ function sendCourier(to){
     if(k<1)requestAnimationFrame(step);else courier.setAttribute("opacity",0)})(t0);
 }
 drawHouse();
+/* La maison 3D (module plus bas) prend le relais si le navigateur sait l'afficher. */
+const roomStates={};
+let house3d=null;
+function setRoom(id,state,msg){roomStates[id]={state,msg};setRoomSvg(id,state,msg);if(house3d)house3d.setRoom(id,state,msg)}
+function sendCourier(to){sendCourierSvg(to);if(house3d)house3d.courier(to)}
+window.MAISON={AGENTS,openAgent:(id)=>openAgent(id),ready(api){house3d=api;for(const id in roomStates)api.setRoom(id,roomStates[id].state,roomStates[id].msg)}};
 
 /* ---------- Texte des agents (sans HTML venant des données) ---------- */
 function renderText(container,text){
@@ -394,10 +421,15 @@ function auditsNode(list){
   const wrap=node("div","audits");wrap.appendChild(node("h3",null,"Messages prêts à envoyer"));
   list.forEach(a=>{
     const c=node("div","audit");
-    c.appendChild(node("strong",null,a.nom));
-    c.appendChild(node("small",null,a.contact||"Contact à trouver"));
+    const h=node("div","audit-head");h.appendChild(node("strong",null,a.nom));
+    if(a.priorite){const pr=node("span","prio prio-"+a.priorite,"priorité "+a.priorite);h.appendChild(pr)}
+    c.appendChild(h);
+    if(a.score!=null){const sc=node("div","score");const bar=node("span","score-bar");const fillEl=node("i");fillEl.style.width=(Number(a.score)*10)+"%";fillEl.className=a.score<=3?"low":a.score<=6?"mid":"high";bar.appendChild(fillEl);sc.append(bar,node("span",null,"présence en ligne "+a.score+"/10"));c.appendChild(sc)}
+    c.appendChild(node("small",null,(a.contact||"Contact à trouver")+" · site : "+(a.siteWeb||"aucun")));
+    if(a.pointsForts&&a.pointsForts.length)c.appendChild(node("p","pf","Points forts : "+a.pointsForts.join(" ; ")));
     const ul=node("ul");(a.failles||[]).forEach(f=>{const li=node("li");li.append(node("b",null,f.faille),document.createTextNode(f.impact?" : "+f.impact:""));if(f.remede)li.appendChild(node("span","fix","Remède : "+f.remede+(f.parQui?" ("+f.parQui+")":"")));ul.appendChild(li)});
     c.appendChild(ul);
+    if(a.offre)c.appendChild(node("p","offre","À lui proposer : "+a.offre));
     const msg=node("div","msg",a.message||"");c.appendChild(msg);
     const row=node("div","row");
     const cp=node("button","btn ghost small","Copier le message");cp.type="button";
@@ -405,7 +437,9 @@ function auditsNode(list){
     row.appendChild(cp);
     const num=waNumber(a.contact);
     if(num&&a.message){const w=node("a","btn small","Ouvrir dans WhatsApp");w.href="https://wa.me/"+num+"?text="+encodeURIComponent(a.message);w.target="_blank";w.rel="noopener";row.appendChild(w)}
-    c.appendChild(row);wrap.appendChild(c);
+    c.appendChild(row);
+    if(a.prochaineEtape)c.appendChild(node("p","next","Prochaine étape : "+a.prochaineEtape));
+    wrap.appendChild(c);
   });
   return wrap;
 }
@@ -516,5 +550,294 @@ const runParam=new URLSearchParams(location.search).get("run");
 refresh(true).then(()=>{if(runParam&&cfg.owner&&cfg.repo)openArchive(runParam)});
 })();
 </script>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}
+</script>
+<script type="module">
+/* ---------- La maison en 3D (Three.js) ----------
+ * Une maison de poupée ouverte sur l'avant : chaque agent a sa pièce, son bureau, son écran.
+ * La pièce s'allume quand l'agent travaille. Si la 3D n'est pas disponible, la maison 2D reste affichée. */
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+const M = window.MAISON;
+const wrap = document.getElementById('house3d');
+const svg2d = document.getElementById('house');
+const labelsBox = document.getElementById('labels3d');
+const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function start() {
+  if (!M || !wrap) return;
+  let renderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  } catch (e) { return; }                         // pas de WebGL : on garde la maison 2D
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.05;
+  wrap.prepend(renderer.domElement);
+  renderer.domElement.setAttribute('aria-label', 'La maison des agents en 3D. Touchez une pièce pour lire le travail de son agent.');
+
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.Fog(0x13224f, 26, 48);
+  const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 100);
+
+  /* ---------- Dimensions ---------- */
+  const W = 4, D = 4.2, H = 3, T = 0.16, COLS = 3;
+  const HW = W * COLS, X0 = -HW / 2;
+  const LAYOUT = { relance: [0, 0], coordinateur: [0, 1], chasseur: [1, 0], auditeur: [1, 1], analyste: [1, 2] };
+  const center = (floor, col) => new THREE.Vector3(X0 + W * col + W / 2, floor * H, 0);
+
+  /* ---------- Matériaux ---------- */
+  const mat = (color, opts = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.85, metalness: 0, flatShading: true, ...opts });
+  const M_WALL = mat(0xf4ede1), M_WALL_OUT = mat(0xe9dcc6), M_SLAB = mat(0xd8c7ad), M_STONE = mat(0x9c8f80);
+  const M_ROOF = mat(0x1b2a5c), M_ROOF_EDGE = mat(0x2563ff), M_WOOD = mat(0x8a5a3b), M_WOOD_L = mat(0xb07d55);
+  const M_DARK = mat(0x26304f), M_SKIN = mat(0x7a4a2a), M_HAIR = mat(0x2a1a10), M_LEAF = mat(0x2e8b57), M_LEAF2 = mat(0x3fa66a), M_TRUNK = mat(0x8b6b4a);
+  const M_GROUND = mat(0x2a5b45), M_PATH = mat(0xcdb894);
+
+  const box = (w, h, d, m, x, y, z, parent = scene) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); parent.add(o); return o; };
+
+  /* ---------- Terrain, palmiers ---------- */
+  const ground = new THREE.Mesh(new THREE.CircleGeometry(20, 48), M_GROUND);
+  ground.rotation.x = -Math.PI / 2; ground.position.y = -0.31; scene.add(ground);
+  box(1.6, 0.04, 6, M_PATH, X0 + W * 2.5, -0.29, D / 2 + 3);
+  box(HW + 0.9, 0.3, D + 1.2, M_STONE, 0, -0.15, 0.2);
+
+  function palm(x, z, s, lean) {
+    const g = new THREE.Group(); g.position.set(x, -0.3, z); g.scale.setScalar(s); scene.add(g);
+    let y = 0, px = 0;
+    for (let i = 0; i < 7; i++) {
+      const seg = new THREE.Mesh(new THREE.CylinderGeometry(0.16 - i * 0.012, 0.19 - i * 0.012, 0.75, 7), M_TRUNK);
+      px += lean * i * 0.03; seg.position.set(px, y + 0.37, 0); seg.rotation.z = -lean * 0.12; g.add(seg); y += 0.72;
+    }
+    for (let i = 0; i < 8; i++) {
+      const leaf = new THREE.Mesh(new THREE.SphereGeometry(1, 8, 4), i % 2 ? M_LEAF : M_LEAF2);
+      leaf.scale.set(1.5, 0.07, 0.32);
+      const a = (i / 8) * Math.PI * 2;
+      const holder = new THREE.Group(); holder.position.set(px, y, 0); holder.rotation.y = a; g.add(holder);
+      leaf.position.x = 1.2; leaf.rotation.z = -0.45; holder.add(leaf);
+    }
+    return g;
+  }
+  const palms = [palm(X0 - 2.6, 0.5, 1.1, -1), palm(-X0 + 2.4, -0.6, 1.25, 1), palm(-X0 + 4.2, 2.6, 0.8, 1)];
+
+  /* ---------- La maison ---------- */
+  const house = new THREE.Group(); scene.add(house);
+  box(HW, 2 * H, T, M_WALL, 0, H, -D / 2, house);                      // mur du fond
+  box(T, 2 * H, D, M_WALL_OUT, X0 - T / 2, H, 0, house);               // murs de côté
+  box(T, 2 * H, D, M_WALL_OUT, -X0 + T / 2, H, 0, house);
+  box(HW + T * 2, 0.22, D + 0.1, M_SLAB, 0, H, 0.05, house);           // plancher de l'étage
+  box(HW + T * 2, 0.22, D + 0.1, M_SLAB, 0, 2 * H, 0.05, house);       // plafond
+  for (let f = 0; f < 2; f++) for (let c = 1; c < COLS; c++) box(T, H, D, M_WALL, X0 + W * c, f * H + H / 2, 0, house); // cloisons
+  // Bandeau bleu de la façade
+  box(HW + T * 2, 0.12, 0.12, M_ROOF_EDGE, 0, 2 * H + 0.14, D / 2 + 0.06, house);
+  box(HW + T * 2, 0.12, 0.12, M_ROOF_EDGE, 0, H + 0.14, D / 2 + 0.06, house);
+  // Toit à deux pentes
+  const roofShape = new THREE.Shape();
+  roofShape.moveTo(X0 - 0.7, 0); roofShape.lineTo(-X0 + 0.7, 0); roofShape.lineTo(0, 2.8); roofShape.closePath();
+  const roof = new THREE.Mesh(new THREE.ExtrudeGeometry(roofShape, { depth: D + 0.9, bevelEnabled: false }), M_ROOF);
+  roof.position.set(0, 2 * H + 0.11, -D / 2 - 0.45); house.add(roof);
+  const lucarne = new THREE.Mesh(new THREE.CircleGeometry(0.42, 24), new THREE.MeshStandardMaterial({ color: 0xffe9a8, emissive: 0xffc861, emissiveIntensity: 0.6 }));
+  lucarne.position.set(0, 2 * H + 1.05, D / 2 + 0.46); house.add(lucarne);
+  const lucarneFrame = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.52, 24), M_ROOF_EDGE);
+  lucarneFrame.position.copy(lucarne.position).add(new THREE.Vector3(0, 0, 0.01)); house.add(lucarneFrame);
+  // Cheminée
+  box(0.6, 1.6, 0.6, M_ROOF, -X0 - 2.2, 2 * H + 1.6, -0.6, house);
+
+  /* ---------- Entrée (rez-de-chaussée, à droite) ---------- */
+  const hall = center(0, 2);
+  box(W - T, 0.08, D - 0.1, mat(0xcfb38f), hall.x, 0.04, 0, house);
+  box(1.0, 2.1, 0.1, M_WOOD, hall.x + 0.6, 1.05, -D / 2 + 0.1, house);           // porte
+  box(0.08, 0.08, 0.05, mat(0xf2c14e), hall.x + 0.95, 1.05, -D / 2 + 0.17, house);
+  box(1.2, 0.08, 0.7, mat(0x2563ff), hall.x + 0.6, 0.09, -D / 2 + 0.7, house);    // paillasson
+  const pot = box(0.45, 0.5, 0.45, mat(0xc0703f), hall.x - 1.2, 0.25, -1.2, house);
+  for (let i = 0; i < 5; i++) {
+    const l = new THREE.Mesh(new THREE.SphereGeometry(0.5, 6, 4), M_LEAF); l.scale.set(0.35, 1, 0.12);
+    l.position.set(hall.x - 1.2 + Math.cos(i * 1.3) * 0.15, 0.95, -1.2 + Math.sin(i * 1.3) * 0.15); l.rotation.z = (i - 2) * 0.3; house.add(l);
+  }
+  // Boîte aux lettres : elle s'allume quand le rapport part
+  const mailbox = box(0.5, 0.36, 0.3, new THREE.MeshStandardMaterial({ color: 0xf2c14e, emissive: 0xf2a400, emissiveIntensity: 0 }), hall.x - 1.2, 1.7, -D / 2 + 0.25, house);
+
+  /* ---------- Les pièces des agents ---------- */
+  const rooms = {};
+  const pickables = [];
+  for (const [id, [floor, col]] of Object.entries(LAYOUT)) {
+    const a = M.AGENTS[id]; if (!a) continue;
+    const c = center(floor, col), y0 = floor * H + (floor ? 0.11 : 0);
+    const color = new THREE.Color(a.color);
+    const g = new THREE.Group(); house.add(g);
+    // Sol et mur du fond teinté
+    box(W - T, 0.08, D - 0.1, mat(new THREE.Color(0xcaa57e).lerp(color, 0.08)), c.x, y0 + 0.04, 0, g);
+    const tint = new THREE.Color(0xf4ede1).lerp(color, 0.16);
+    box(W - T - 0.05, H - 0.25, 0.04, mat(tint), c.x, y0 + H / 2, -D / 2 + T / 2 + 0.03, g);
+    // Fenêtre sur la nuit
+    box(1.1, 0.75, 0.03, new THREE.MeshStandardMaterial({ color: 0x0b1633, emissive: 0x13224f, emissiveIntensity: 0.6 }), c.x - 1.05, y0 + 1.95, -D / 2 + 0.14, g);
+    // Bureau
+    const isSalon = id === 'coordinateur';
+    const dx = isSalon ? 0 : 0.35;
+    box(isSalon ? 2.2 : 1.7, 0.08, 0.8, M_WOOD_L, c.x + dx, y0 + 0.78, -D / 2 + 0.75, g);
+    for (const sx of [-1, 1]) box(0.08, 0.76, 0.7, M_WOOD, c.x + dx + sx * (isSalon ? 1.0 : 0.75), y0 + 0.4, -D / 2 + 0.75, g);
+    // Écran : sa lumière montre que l'agent travaille
+    const screenMat = new THREE.MeshStandardMaterial({ color: 0x0b1633, emissive: color, emissiveIntensity: 0.15 });
+    box(isSalon ? 1.5 : 0.95, isSalon ? 0.8 : 0.58, 0.06, M_DARK, c.x + dx, y0 + 1.3, -D / 2 + 0.48, g);
+    const screen = box(isSalon ? 1.4 : 0.86, isSalon ? 0.7 : 0.5, 0.02, screenMat, c.x + dx, y0 + 1.3, -D / 2 + 0.52, g);
+    box(0.08, 0.25, 0.08, M_DARK, c.x + dx, y0 + 0.95, -D / 2 + 0.48, g);
+    // Chaise
+    box(0.6, 0.08, 0.55, M_DARK, c.x + dx, y0 + 0.5, -D / 2 + 1.55, g);
+    box(0.6, 0.6, 0.08, M_DARK, c.x + dx, y0 + 0.8, -D / 2 + 1.82, g);
+    // L'agent : silhouette simple vue de dos, couleur de l'agent
+    const body = new THREE.Group(); body.position.set(c.x + dx, y0 + 0.55, -D / 2 + 1.5); g.add(body);
+    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 0.42, 4, 10), mat(color)); torso.position.y = 0.45; body.add(torso);
+    const head = new THREE.Group(); head.position.y = 0.98; body.add(head);
+    head.add(new THREE.Mesh(new THREE.SphereGeometry(0.2, 14, 10), M_SKIN));
+    const hair = new THREE.Mesh(new THREE.SphereGeometry(0.21, 14, 8, 0, Math.PI * 2, 0, Math.PI / 1.8), M_HAIR); hair.rotation.x = 0.35; head.add(hair);
+    const arms = [];
+    for (const sx of [-1, 1]) {
+      const arm = new THREE.Group(); arm.position.set(sx * 0.27, 0.62, 0); body.add(arm);
+      const m = new THREE.Mesh(new THREE.CapsuleGeometry(0.07, 0.34, 3, 6), mat(color)); m.position.set(0, -0.12, -0.18); m.rotation.x = -1.1; arm.add(m);
+      arms.push(arm);
+    }
+    // Lampe au plafond et lumière de la pièce
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), new THREE.MeshStandardMaterial({ color: 0xfff2c9, emissive: 0xffc861, emissiveIntensity: 0.05 }));
+    bulb.position.set(c.x, y0 + H - 0.45, 0); g.add(bulb);
+    box(0.02, 0.3, 0.02, M_DARK, c.x, y0 + H - 0.24, 0, g);
+    const light = new THREE.PointLight(0xffd59a, 0, 7.5, 1.6); light.position.set(c.x, y0 + H - 0.6, 0.6); g.add(light);
+    // Zone cliquable
+    const hit = new THREE.Mesh(new THREE.BoxGeometry(W - T, H, D), new THREE.MeshBasicMaterial({ visible: false }));
+    hit.position.set(c.x, y0 + H / 2, 0); hit.userData.id = id; g.add(hit); pickables.push(hit);
+    // Étiquette HTML
+    const lbl = document.createElement('button');
+    lbl.type = 'button'; lbl.className = 'lbl';
+    lbl.innerHTML = '<b><span class="st"></span><span class="nm"></span><span class="sh"></span></b><small></small>';
+    lbl.querySelector('.nm').textContent = a.name;
+    lbl.querySelector('.sh').textContent = { coordinateur: 'Coordinateur', chasseur: 'Chasseur', auditeur: 'Auditeur', analyste: 'Analyste', relance: 'Relance' }[id] || a.name;
+    lbl.setAttribute('aria-label', a.name);
+    lbl.addEventListener('click', () => M.openAgent(id));
+    labelsBox.appendChild(lbl);
+    rooms[id] = { state: 'idle', light, bulb, screenMat, body, head, arms, lbl, anchor: new THREE.Vector3(c.x, y0 + H - 0.15, D / 2 - 0.1), center: new THREE.Vector3(c.x, y0 + 1.4, 0.4), phase: Math.random() * 6 };
+  }
+
+  /* ---------- Lumières générales ---------- */
+  scene.add(new THREE.HemisphereLight(0xb8c8ff, 0x2a1a10, 0.75));
+  const moon = new THREE.DirectionalLight(0xdfe6ff, 0.95); moon.position.set(-8, 14, 12); scene.add(moon);
+  const fill = new THREE.DirectionalLight(0xffe2b8, 0.35); fill.position.set(10, 4, 8); scene.add(fill);
+
+  /* ---------- Le messager ---------- */
+  const orb = new THREE.Mesh(new THREE.SphereGeometry(0.17, 16, 12), new THREE.MeshStandardMaterial({ color: 0x9db4ff, emissive: 0x5b8cff, emissiveIntensity: 2 }));
+  const orbLight = new THREE.PointLight(0x5b8cff, 0, 4, 1.5); orb.add(orbLight); orb.visible = false; scene.add(orb);
+  let flight = null;
+
+  /* ---------- Caméra ---------- */
+  const controls = new OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true; controls.dampingFactor = 0.08; controls.enablePan = false;
+  controls.minAzimuthAngle = -0.95; controls.maxAzimuthAngle = 0.95;
+  controls.minPolarAngle = 0.75; controls.maxPolarAngle = 1.48;
+  controls.target.set(0, H * 1.05, 0);
+  let lastInteraction = 0;
+  controls.addEventListener('start', () => { lastInteraction = performance.now(); });
+
+  function fit() {
+    const w = wrap.clientWidth, h = wrap.clientHeight;
+    if (!w || !h) return;
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h; camera.updateProjectionMatrix();
+    const vFov = THREE.MathUtils.degToRad(camera.fov);
+    const narrow = w < 600;
+    const needW = HW + (narrow ? 1.2 : 5), needH = 2 * H + (narrow ? 3.2 : 4.5);
+    const dist = Math.max(needH / (2 * Math.tan(vFov / 2)), needW / (2 * Math.tan(vFov / 2) * camera.aspect));
+    controls.minDistance = dist * 0.55; controls.maxDistance = dist * 1.4;
+    if (!fit.done) { camera.position.set(dist * 0.18, H * 1.05 + dist * 0.2, dist * 0.98); fit.done = true; }
+  }
+  new ResizeObserver(fit).observe(wrap);
+
+  /* ---------- Toucher une pièce ---------- */
+  const ray = new THREE.Raycaster(), ptr = new THREE.Vector2();
+  let down = null;
+  renderer.domElement.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY }; });
+  renderer.domElement.addEventListener('pointerup', (e) => {
+    if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6) { down = null; return; }
+    down = null;
+    const r = renderer.domElement.getBoundingClientRect();
+    ptr.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    ray.setFromCamera(ptr, camera);
+    const hit = ray.intersectObjects(pickables)[0];
+    if (hit) M.openAgent(hit.object.userData.id);
+  });
+
+  /* ---------- Ce que la page principale pilote ---------- */
+  const api = {
+    setRoom(id, state, msg) {
+      const r = rooms[id]; if (!r) return;
+      r.state = state || 'idle';
+      r.lbl.className = 'lbl ' + r.state;
+      r.lbl.querySelector('small').textContent = msg || ({ idle: 'Au repos', waiting: 'En attente', working: 'Au travail', done: 'Terminé ✓', error: 'Bloqué' }[r.state] || '');
+      if (id === 'coordinateur') mailbox.material.emissiveIntensity = r.state === 'done' ? 1.4 : 0;
+    },
+    courier(to) {
+      const r = rooms[to], from = rooms.coordinateur; if (!r || !from || reduce) return;
+      flight = { a: from.center.clone(), b: r.center.clone(), t0: performance.now(), dur: 1300 };
+      orb.visible = true; orbLight.intensity = 3;
+    },
+  };
+
+  /* ---------- Animation ---------- */
+  const v = new THREE.Vector3();
+  let visible = true;
+  new IntersectionObserver(([e]) => { visible = e.isIntersecting; }).observe(wrap);
+  const clock = new THREE.Clock();
+  function frame() {
+    requestAnimationFrame(frame);
+    if (!visible || document.hidden) return;
+    const t = clock.getElapsedTime();
+    for (const r of Object.values(rooms)) {
+      const working = r.state === 'working', lit = working || r.state === 'done';
+      const target = working ? 10 : r.state === 'done' ? 2.5 : 0;
+      r.light.intensity += (target - r.light.intensity) * 0.08;
+      r.bulb.material.emissiveIntensity = 0.05 + r.light.intensity * 0.35;
+      r.screenMat.emissiveIntensity = working ? 1.1 + (reduce ? 0 : Math.sin(t * 9 + r.phase) * 0.25) : lit ? 0.6 : 0.15;
+      if (!reduce) {
+        r.body.position.y += ((working ? Math.sin(t * 3 + r.phase) * 0.025 : 0) + (r.body.userData.y0 ??= r.body.position.y) - r.body.position.y) * 0.3;
+        r.head.rotation.x = working ? Math.sin(t * 2.2 + r.phase) * 0.12 : r.head.rotation.x * 0.9;
+        r.arms.forEach((arm, i) => { arm.rotation.x = working ? Math.sin(t * 14 + i * Math.PI) * 0.18 : arm.rotation.x * 0.85; });
+      }
+    }
+    if (flight) {
+      const k = Math.min(1, (performance.now() - flight.t0) / flight.dur), e = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
+      orb.position.lerpVectors(flight.a, flight.b, e); orb.position.y += Math.sin(Math.PI * k) * 2.2; orb.position.z += Math.sin(Math.PI * k) * 1.5;
+      if (k >= 1) { flight = null; orb.visible = false; orbLight.intensity = 0; }
+    }
+    if (!reduce) palms.forEach((p, i) => { p.rotation.z = Math.sin(t * 0.8 + i) * 0.015; });
+    // Balancement lent de la caméra quand personne ne touche
+    if (!reduce && performance.now() - lastInteraction > 6000) {
+      const az = controls.getAzimuthalAngle(), goal = Math.sin(t * 0.12) * 0.35;
+      const off = camera.position.clone().sub(controls.target);
+      off.applyAxisAngle(new THREE.Vector3(0, 1, 0), (goal - az) * 0.004);
+      camera.position.copy(controls.target).add(off);
+    }
+    controls.update();
+    renderer.render(scene, camera);
+    // Étiquettes au-dessus de chaque pièce
+    const w = wrap.clientWidth, h = wrap.clientHeight;
+    for (const r of Object.values(rooms)) {
+      v.copy(r.anchor).project(camera);
+      const hidden = v.z > 1 || v.x < -1.1 || v.x > 1.1 || v.y < -1.1 || v.y > 1.1;
+      r.lbl.classList.toggle('hidden', hidden);
+      r.lbl.style.transform = `translate(${((v.x + 1) / 2) * w}px, ${((1 - v.y) / 2) * h}px) translate(-50%, -100%)`;
+    }
+  }
+
+  // Tout est prêt : on remplace la maison 2D
+  wrap.hidden = false;
+  svg2d.style.display = 'none';
+  document.getElementById('legend3d').hidden = false;
+  fit();
+  M.ready(api);
+  frame();
+}
+
+try { start(); } catch (e) { console.warn('Maison 3D indisponible, maison 2D conservée :', e); }
+</script>
+
 </body>
 </html>
